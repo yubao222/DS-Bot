@@ -1,11 +1,17 @@
 name: iOS unsigned IPA
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner 标签（macos-latest / macos-15-intel / macos-14）'
+        required: false
+        default: 'macos-latest'
 permissions:
   contents: read
 
 jobs:
   ipa:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 90
     env:
       LANG: en_US.UTF-8
