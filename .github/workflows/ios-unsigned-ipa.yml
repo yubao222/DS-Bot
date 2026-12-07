@@ -1,0 +1,64 @@
+name: iOS unsigned IPA
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+    defaults:
+      run:
+        shell: bash
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # mobile 会 import ../link 的共享代码，这步不能漏
+      - name: Install link packages
+        run: npm ci --no-fund --no-audit --prefix ../link
+
+      - name: Install app packages
+        run: npm ci --no-fund --no-audit
+
+      - name: Prebuild iOS project
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Pod install
+        working-directory: mobile/ios
+        run: pod install --repo-update
+
+      - name: Build device Release unsigned
+        working-directory: mobile/ios
+        run: |
+          WS=$(ls -d *.xcworkspace | head -1)
+          echo "workspace=$WS"
+          xcodebuild -workspace "$WS" -scheme DSBot \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          APP=$(find ios/build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "app=$APP"
+          /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist"
+          mkdir -p dist/Payload
+          cp -R "$APP" dist/Payload/
+          cd dist && zip -qry DSBot-unsigned.ipa Payload && ls -lh DSBot-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DSBot-unsigned-ipa
+          path: mobile/dist/*.ipa
+          if-no-files-found: error
